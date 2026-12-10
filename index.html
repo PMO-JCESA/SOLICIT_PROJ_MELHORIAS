@@ -683,6 +683,84 @@
     return out.join('\n');
   }
 
+  // ====== HTML do PDF da solicitação (o fluxo troca [[ID]] e [[DATA]]) ======
+  // Estilos em linha: o conversor de PDF do OneDrive ignora parte do CSS por classe.
+  function montarPdfHtml(d){
+    const e = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    const NAVY = '#0C1B38', RED = '#ED174F', CINZA = '#F2F4F8', BORDA = '#D5DAE4', TXT = '#1D2433';
+    const F = 'font-family:Arial,Helvetica,sans-serif;';
+    const TB = 'border-collapse:collapse;width:100%;';
+    const txt = v => {                       // texto livre: uma linha por bloco; linhas com TAB viram tabela
+      const linhas = String(v || '').replace(/\r/g,'').split('\n');
+      let out = '', tab = [];
+      const fechaTab = () => {
+        if (!tab.length) return;
+        const n = Math.max(...tab.map(r => r.length));
+        out += `<table style="border-collapse:collapse;margin:4px 0 4px 0;">` + tab.map((r, i) => '<tr>' + Array.from({length: n}, (_, j) =>
+          `<td style="${F}font-size:9pt;border:1px solid ${BORDA};padding:4px 8px;${i === 0 ? `background:${CINZA};font-weight:bold;` : ''}">${e((r[j] || '').trim())}</td>`).join('') + '</tr>').join('') + '</table>';
+        tab = [];
+      };
+      linhas.forEach(l => {
+        if (l.includes('\t')) { tab.push(l.split('\t')); return; }
+        fechaTab();
+        const t = l.trim();
+        out += t ? `<div style="${F}font-size:10pt;color:${TXT};line-height:1.4;margin:0;">${e(t)}</div>`
+                 : `<div style="font-size:5pt;line-height:6px;height:6px;">&nbsp;</div>`;
+      });
+      fechaTab();
+      return out || `<div style="${F}font-size:10pt;">—</div>`;
+    };
+    const rl = `${F}font-size:9pt;font-weight:bold;color:#3D4659;background:${CINZA};border:1px solid ${BORDA};padding:6px 9px;width:17%;vertical-align:top;`;
+    const vl = `${F}font-size:9.5pt;color:${TXT};border:1px solid ${BORDA};padding:6px 9px;width:33%;vertical-align:top;`;
+    const cel = (r, v) => `<td width="17%" style="${rl}">${e(r)}</td><td width="33%" style="${vl}">${e(v || '—')}</td>`;
+    const barra = t => `<table width="100%" cellpadding="0" cellspacing="0" style="${TB}margin-top:16px;"><tr><td width="5" style="background:${RED};width:5px;padding:0;font-size:1px;">&nbsp;</td>` +
+      `<td style="${F}background:${NAVY};color:#FFFFFF;font-weight:bold;font-size:10.5pt;padding:7px 10px;">${e(t)}</td></tr></table>`;
+    const pergunta = (q, a, fundo) => `<tr><td style="${F}background:${fundo || CINZA};color:${NAVY};font-weight:bold;font-size:9.5pt;padding:7px 10px;border:1px solid ${BORDA};">${e(q)}</td></tr>` +
+      `<tr><td style="padding:8px 10px 9px 10px;border:1px solid ${BORDA};vertical-align:top;">${txt(a)}</td></tr>`;
+    let secoes = '', n = 0;
+    if (d.resposta) secoes += barra('Complemento enviado ao PMO') + `<table width="100%" cellspacing="0" style="${TB}">${pergunta('Resposta ao PMO', d.resposta, '#FDE7EE')}</table>`;
+    d.secoes.forEach(s => {
+      if (!s.itens.length) return;
+      n++;
+      secoes += barra(`${n}. ${String(s.titulo).toUpperCase()}`) + `<table width="100%" cellspacing="0" style="${TB}">` + s.itens.map(it => pergunta(it.rotulo, it.valor)).join('') + '</table>';
+    });
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>SOL-[[ID]] - ${e(d.titulo)}</title>
+<style>@page{size:A4;margin:14mm}body{margin:0}</style></head>
+<body style="${F}color:${TXT};margin:0;">
+<table width="100%" cellspacing="0" style="${TB}"><tr>
+<td style="${F}background:${NAVY};color:#FFFFFF;padding:12px 16px;border-bottom:4px solid ${RED};"><div style="${F}font-size:8.5pt;color:#C9D1E3;">JCE SA Brazil · PMO / Tecnologia da Informação</div><div style="${F}font-size:15pt;font-weight:bold;color:#FFFFFF;">Solicitação de Demandas PMO</div></td>
+<td style="${F}background:${NAVY};color:#FFFFFF;padding:12px 16px;border-bottom:4px solid ${RED};text-align:right;vertical-align:middle;font-size:18pt;font-weight:bold;white-space:nowrap;">SOL-[[ID]]</td>
+</tr></table>
+<table width="100%" cellspacing="0" style="${TB}margin-top:12px;"><tr><td style="padding:0 2px;">
+<span style="${F}background:${RED};color:#FFFFFF;font-size:8pt;font-weight:bold;padding:2px 8px;">${e(String(d.tipo || '').toUpperCase())}</span>
+<div style="${F}font-size:17pt;font-weight:bold;color:${NAVY};padding-top:6px;line-height:1.25;">${e(d.titulo)}</div>
+<div style="${F}font-size:9pt;color:#5B6478;padding-top:3px;">Solicitação #[[ID]] · Recebida em [[DATA]]</div>
+</td></tr></table>
+<table width="100%" cellspacing="0" style="${TB}margin-top:10px;">
+<tr>${cel('Solicitante', d.solicitante)}${cel('Departamento', d.departamento)}</tr>
+<tr>${cel('E-mail', d.email)}${cel('Forma de descrição', d.modo)}</tr>
+<tr>${cel('Protótipo', d.prototipo)}${cel('Benefício estratégico', d.beneficio)}</tr>
+</table>
+${secoes}
+<div style="${F}margin-top:18px;border-top:1px solid ${BORDA};padding-top:6px;font-size:8pt;color:#7A8296;">Documento gerado automaticamente pelo formulário de Solicitação de Demandas PMO · JCE SA Brazil · SOL-[[ID]]</div>
+</body></html>`;
+  }
+
+  function pdfHtml(){
+    const fixos = ['tipo','modo','titulo','departamento','solicitante','email','prototipo','beneficio'];   // vão para o cabeçalho do PDF
+    const opcionais = ['escopo_desc','escopo_link','retorno','sucesso','processos','procdoc','obstaculos','implicacoes'];
+    const secoes = ordem().slice(3).map(([titulo, campos]) => ({
+      titulo,
+      itens: campos.map(c => Array.isArray(c) ? c[1] : c)
+        .filter(n => !fixos.includes(n))
+        .filter(n => valor(n) || !opcionais.includes(n))
+        .map(n => ({ rotulo: rotulo(n), valor: valor(n) || '—' }))
+    }));
+    return montarPdfHtml({ tipo: valor('tipo'), titulo: valor('titulo'), solicitante: valor('solicitante'), departamento: valor('departamento'),
+      email: valor('email'), modo: valor('modo'), prototipo: valor('prototipo'), beneficio: valor('beneficio') || '—',
+      resposta: AJ.id ? valor('resposta') : '', secoes });
+  }
+
   // ====== Envio (Web3Forms → e-mail do PMO → Fluxo 1 grava na lista) ======
   const ACCESS_KEY = '828f1301-787b-4abe-b51b-41e01300d73f';
   const ENDPOINT = 'https://api.web3forms.com/submit';
@@ -698,7 +776,7 @@
     const detalhes = detalhesFormatado();
     const dados = { tipo, ambiente: 'Produção', titulo, solicitante: nome, email: valor('email'), setor: depto,
       prioridade: '', prazo: '', referencia: '', beneficio: valor('beneficio'), detalhes, campos,
-      ajuste: AJ.id || '', token: AJ.token || '', resposta: AJ.id ? valor('resposta') : '' };
+      ajuste: AJ.id || '', token: AJ.token || '', resposta: AJ.id ? valor('resposta') : '', html: pdfHtml() };
     const payload = {
       access_key: ACCESS_KEY,
       subject: `${AJ.id ? `[AJUSTE #${AJ.id}] ` : ''}[${tipo.toUpperCase()}] ${titulo} — ${nome} (${depto})`,
